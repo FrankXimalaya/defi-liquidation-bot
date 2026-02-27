@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Aave 业务模型 & 清算 Bot</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; background: #0a0a0a; color: #e0e0e0; padding: 40px; line-height: 1.8; }
+  h1 { color: #fff; font-size: 28px; margin-bottom: 10px; }
+  h2 { color: #7cb3ff; font-size: 22px; margin: 50px 0 20px; border-left: 4px solid #7cb3ff; padding-left: 12px; }
+  h3 { color: #ffb347; font-size: 18px; margin: 30px 0 15px; }
+  .subtitle { color: #888; margin-bottom: 40px; }
+
+  /* Diagram container */
+  .diagram { background: #141414; border: 1px solid #333; border-radius: 12px; padding: 40px; margin: 20px 0; overflow-x: auto; }
+
+  /* Entity boxes */
+  .entity { display: inline-block; border-radius: 10px; padding: 16px 20px; text-align: center; min-width: 120px; font-weight: 600; position: relative; }
+  .depositor { background: #1a3a1a; border: 2px solid #4caf50; color: #81c784; }
+  .borrower { background: #3a2a1a; border: 2px solid #ff9800; color: #ffb74d; }
+  .pool { background: #1a2a3a; border: 2px solid #2196f3; color: #64b5f6; min-width: 160px; }
+  .bot { background: #3a1a2a; border: 2px solid #e91e63; color: #f48fb1; }
+  .label { font-size: 12px; color: #888; margin-top: 4px; }
+
+  /* Flow diagrams */
+  .flow { display: flex; align-items: center; justify-content: center; gap: 15px; margin: 25px 0; flex-wrap: wrap; }
+  .arrow { color: #666; font-size: 28px; min-width: 40px; text-align: center; }
+  .arrow-label { font-size: 13px; color: #aaa; text-align: center; display: block; }
+  .money-in { color: #4caf50; }
+  .money-out { color: #f44336; }
+  .money-neutral { color: #2196f3; }
+
+  /* Step boxes */
+  .step { background: #1a1a2e; border: 1px solid #333; border-radius: 8px; padding: 15px 20px; margin: 10px 0; display: flex; align-items: flex-start; gap: 12px; }
+  .step-num { background: #7cb3ff; color: #000; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; flex-shrink: 0; }
+  .step-content { flex: 1; }
+
+  /* Table */
+  table { border-collapse: collapse; width: 100%; margin: 15px 0; }
+  th { background: #1a2a3a; color: #7cb3ff; padding: 10px 15px; text-align: left; border: 1px solid #333; }
+  td { padding: 10px 15px; border: 1px solid #333; }
+  .highlight { color: #ffb347; font-weight: 600; }
+  .danger { color: #f44336; font-weight: 600; }
+  .safe { color: #4caf50; font-weight: 600; }
+
+  /* Scenario */
+  .scenario { background: #1a1a1a; border-left: 4px solid #ffb347; padding: 20px; margin: 15px 0; border-radius: 0 8px 8px 0; }
+
+  /* Summary box */
+  .summary { background: #1a2a1a; border: 2px solid #4caf50; border-radius: 12px; padding: 25px; margin: 20px 0; }
+  .summary h3 { color: #4caf50; margin-top: 0; }
+
+  /* Profit calc */
+  .calc { font-family: "SF Mono", "Fira Code", monospace; background: #0d0d0d; padding: 20px; border-radius: 8px; margin: 15px 0; font-size: 15px; line-height: 2; }
+  .calc .plus { color: #4caf50; }
+  .calc .minus { color: #f44336; }
+  .calc .result { color: #ffb347; font-weight: 700; border-top: 1px solid #444; padding-top: 8px; display: block; }
+</style>
+</head>
+<body>
+
+<h1>Aave 借贷协议 & 清算 Bot 完全图解</h1>
+<p class="subtitle">用业务流、资金流、对象关系图来讲透整个系统</p>
+
+<!-- ==================== SECTION 1 ==================== -->
+<h2>一、系统中有哪些角色？</h2>
+
+<div class="diagram">
+  <div class="flow">
+    <div class="entity depositor">
+      🏦 存款人<br>
+      <span class="label">Depositor</span>
+    </div>
+    <div class="entity borrower">
+      👤 借款人<br>
+      <span class="label">Borrower</span>
+    </div>
+    <div class="entity pool">
+      📋 Aave 智能合约<br>
+      <span class="label">自动运行的代码（部署在区块链上）</span>
+    </div>
+    <div class="entity bot">
+      🤖 清算人 (你的Bot)<br>
+      <span class="label">Liquidator</span>
+    </div>
+  </div>
+</div>
+
+<table>
+  <tr><th>角色</th><th>是谁</th><th>动机</th></tr>
+  <tr><td class="safe">存款人</td><td>有闲钱的人</td><td>把钱放进去，赚利息</td></tr>
+  <tr><td class="highlight">借款人</td><td>有 ETH 但需要现金的人</td><td>不想卖 ETH，想借现金用</td></tr>
+  <tr><td style="color:#64b5f6">Aave 合约</td><td>部署在以太坊上的代码</td><td>自动撮合存借、自动执行规则，没有人类参与</td></tr>
+  <tr><td class="danger">清算人 (Bot)</td><td>你写的程序</td><td>监控借款人，发现危险仓位就清算，赚赏金</td></tr>
+</table>
+
+<!-- ==================== SECTION 2 ==================== -->
+<h2>二、正常业务流程（无风险时）</h2>
+
+<h3>流程 A：存款（资金流入）</h3>
+<div class="diagram">
+  <div class="flow">
+    <div class="entity depositor">存款人</div>
+    <div class="arrow">
+      <span class="money-in">──10000 USDC──▶</span>
+      <span class="arrow-label">存入</span>
+    </div>
+    <div class="entity pool">Aave 资金池</div>
+    <div class="arrow">
+      <span class="money-in">◀──利息 (年化3%)──</span>
+      <span class="arrow-label">持续产生</span>
+    </div>
+    <div class="entity depositor">存款人</div>
+  </div>
+</div>
+<div class="step">
+  <div class="step-num">1</div>
+  <div class="step-content">存款人把 <strong>10,000 USDC</strong> 存进 Aave 资金池</div>
+</div>
+<div class="step">
+  <div class="step-num">2</div>
+  <div class="step-content">Aave 给存款人发 <strong>aUSDC</strong>（存款凭证代币），代表"你存了这么多钱"</div>
+</div>
+<div class="step">
+  <div class="step-num">3</div>
+  <div class="step-content">存款人持续赚取利息（比如年化 3%）</div>
+</div>
+
+<h3>流程 B：借款（资金流出）</h3>
+<div class="diagram">
+  <div class="flow">
+    <div class="entity borrower">借款人</div>
+    <div class="arrow">
+      <span class="highlight">──1 ETH ($3000)──▶</span>
+      <span class="arrow-label">抵押</span>
+    </div>
+    <div class="entity pool">Aave 资金池<br><span class="label">锁住 ETH 作为抵押品</span></div>
+    <div class="arrow">
+      <span class="money-in">◀──2000 USDC──</span>
+      <span class="arrow-label">借出</span>
+    </div>
+    <div class="entity borrower">借款人</div>
+  </div>
+</div>
+<div class="step">
+  <div class="step-num">1</div>
+  <div class="step-content">借款人把 <strong>1 ETH（值 $3,000）</strong>存进 Aave 当抵押品</div>
+</div>
+<div class="step">
+  <div class="step-num">2</div>
+  <div class="step-content">Aave 根据规则，最多借给他抵押品价值的 ~67%，即 <strong>$2,000 USDC</strong></div>
+</div>
+<div class="step">
+  <div class="step-num">3</div>
+  <div class="step-content">借款人拿到 2,000 USDC 现金去用，ETH 被 Aave 合约锁住</div>
+</div>
+
+<h3>流程 C：还款（正常结束）</h3>
+<div class="diagram">
+  <div class="flow">
+    <div class="entity borrower">借款人</div>
+    <div class="arrow">
+      <span class="money-in">──2000 USDC + 利息──▶</span>
+      <span class="arrow-label">还款</span>
+    </div>
+    <div class="entity pool">Aave 资金池</div>
+    <div class="arrow">
+      <span class="highlight">◀──1 ETH──</span>
+      <span class="arrow-label">归还抵押品</span>
+    </div>
+    <div class="entity borrower">借款人</div>
+  </div>
+</div>
+<div class="step">
+  <div class="step-num">1</div>
+  <div class="step-content">借款人还回 <strong>2,000 USDC + 利息</strong></div>
+</div>
+<div class="step">
+  <div class="step-num">2</div>
+  <div class="step-content">Aave 解锁并归还 <strong>1 ETH</strong> 给借款人</div>
+</div>
+<div class="step">
+  <div class="step-num">3</div>
+  <div class="step-content">皆大欢喜。存款人赚了利息，借款人拿回了 ETH。</div>
+</div>
+
+<!-- ==================== SECTION 3 ==================== -->
+<h2>三、出问题了：ETH 跌了（你的 Bot 登场）</h2>
+
+<h3>健康因子（Health Factor）= 生死线</h3>
+<div class="scenario">
+  <strong>公式：</strong>健康因子 = 抵押品价值 ÷ 债务价值<br><br>
+  <span class="safe">健康因子 &gt; 1.0 → 安全，不能清算</span><br>
+  <span class="danger">健康因子 &lt; 1.0 → 危险！任何人都可以清算这个仓位</span>
+</div>
+
+<h3>一个完整的清算故事</h3>
+
+<table>
+  <tr><th>时间</th><th>ETH 价格</th><th>抵押品价值</th><th>债务</th><th>健康因子</th><th>状态</th></tr>
+  <tr><td>第 1 天</td><td>$3,000</td><td>$3,000</td><td>$2,000</td><td class="safe">1.5</td><td class="safe">安全 ✅</td></tr>
+  <tr><td>第 15 天</td><td>$2,500</td><td>$2,500</td><td>$2,000</td><td class="highlight">1.25</td><td class="highlight">⚠️ 注意</td></tr>
+  <tr><td>第 30 天</td><td>$2,200</td><td>$2,200</td><td>$2,000</td><td class="highlight">1.1</td><td class="highlight">⚠️ 危险</td></tr>
+  <tr><td>第 35 天</td><td>$1,900</td><td>$1,900</td><td>$2,000</td><td class="danger">0.95</td><td class="danger">可清算 🔴</td></tr>
+</table>
+
+<h3>流程 D：清算（你的 Bot 执行）</h3>
+<div class="diagram">
+  <div class="flow" style="gap: 10px;">
+    <div class="entity bot">🤖 你的 Bot</div>
+    <div class="arrow">
+      <span class="minus">──1000 USDC──▶</span>
+      <span class="arrow-label">① 替借款人还一半债</span>
+    </div>
+    <div class="entity pool">Aave 资金池</div>
+    <div class="arrow">
+      <span class="plus">◀──$1050 的 ETH──</span>
+      <span class="arrow-label">② Aave 给你抵押品 + 5% 奖励</span>
+    </div>
+    <div class="entity bot">🤖 你的 Bot</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="step-num">1</div>
+  <div class="step-content"><strong>Bot 发现目标：</strong>借款人健康因子 = 0.95，低于 1.0，可以清算！</div>
+</div>
+<div class="step">
+  <div class="step-num">2</div>
+  <div class="step-content"><strong>Bot 出钱帮他还债：</strong>Bot 用自己的 1,000 USDC 替借款人偿还一半债务</div>
+</div>
+<div class="step">
+  <div class="step-num">3</div>
+  <div class="step-content"><strong>Aave 给 Bot 奖励：</strong>从借款人的抵押品中拿出等值 $1,000 + 5% 奖励 = <span class="highlight">$1,050 的 ETH</span> 给 Bot</div>
+</div>
+<div class="step">
+  <div class="step-num">4</div>
+  <div class="step-content"><strong>Bot 的利润：</strong></div>
+</div>
+
+<div class="calc">
+  <span class="plus">收到：$1,050 的 ETH</span><br>
+  <span class="minus">付出：$1,000 USDC</span><br>
+  <span class="result">净赚：$50（扣掉 gas 费后的纯利润）</span>
+</div>
+
+<h3>清算后，各方的结果</h3>
+<table>
+  <tr><th>角色</th><th>结果</th></tr>
+  <tr><td class="safe">存款人</td><td>✅ 资金安全，因为债务被及时清理了，不会产生坏账</td></tr>
+  <tr><td class="highlight">借款人</td><td>😢 损失了一部分抵押品（被扣走 $1,050 ETH），但剩余债务也减少了</td></tr>
+  <tr><td style="color:#64b5f6">Aave 合约</td><td>✅ 系统风险降低，资金池健康</td></tr>
+  <tr><td class="danger">你的 Bot</td><td>🎉 净赚 $50</td></tr>
+</table>
+
+<!-- ==================== SECTION 4 ==================== -->
+<h2>四、完整资金流全景图</h2>
+
+<div class="diagram">
+<pre style="font-size: 15px; line-height: 2.2; color: #ccc;">
+
+  ┌─────────┐         存入 USDC          ┌──────────────────┐
+  │  存款人  │ ──────────────────────────▶ │                  │
+  │ (赚利息) │ ◀─────────────────────────  │                  │
+  └─────────┘         利息 (USDC)         │                  │
+                                          │   Aave 资金池     │
+  ┌─────────┐     抵押 ETH                │   (智能合约)      │
+  │  借款人  │ ──────────────────────────▶ │                  │
+  │ (要现金) │ ◀─────────────────────────  │   - 锁住抵押品    │
+  └─────────┘     借出 USDC               │   - 计算健康因子   │
+                                          │   - 执行清算规则   │
+  ┌─────────┐     还债 USDC               │                  │
+  │ 你的 Bot │ ──────────────────────────▶ │                  │
+  │ (清算人) │ ◀─────────────────────────  │                  │
+  └─────────┘   抵押品 + 5% 奖励 (ETH)    └──────────────────┘
+
+</pre>
+</div>
+
+<!-- ==================== SECTION 5 ==================== -->
+<h2>五、你的 Bot 具体做什么？</h2>
+
+<div class="diagram">
+<pre style="font-size: 15px; line-height: 2.2; color: #ccc;">
+
+  ┌──────────────────────────────────────────────────────────┐
+  │                    你的 Bot 工作流程                       │
+  │                                                          │
+  │   ① 连接以太坊节点 (Alchemy RPC)                          │
+  │          │                                               │
+  │          ▼                                               │
+  │   ② 读取所有借款人的仓位数据                                │
+  │      - 抵押品是多少？                                      │
+  │      - 欠了多少？                                         │
+  │      - 健康因子是多少？                                     │
+  │          │                                               │
+  │          ▼                                               │
+  │   ③ 实时监控价格变化                                       │
+  │      ETH 跌了 → 重新计算所有人的健康因子                     │
+  │          │                                               │
+  │          ▼                                               │
+  │   ④ 发现健康因子 < 1.0 的仓位                              │
+  │          │                                               │
+  │          ▼                                               │
+  │   ⑤ 计算利润：清算奖励 - gas费 > 0 ?                       │
+  │          │                                               │
+  │       是 ▼                                               │
+  │   ⑥ 发送清算交易，赚取利润                                  │
+  │                                                          │
+  └──────────────────────────────────────────────────────────┘
+
+</pre>
+</div>
+
+<div class="summary">
+  <h3>一句话总结</h3>
+  <p style="font-size: 18px; margin-top: 10px;">
+    Aave 是一个<strong>自动化的区块链当铺</strong>。<br>
+    你的 Bot 是这个当铺的<strong>自动风控巡检员</strong>——<br>
+    24 小时盯着所有抵押品的价值，一旦有人的抵押品不够了，立刻帮 Aave 处理掉，赚取佣金。
+  </p>
+</div>
+
+</body>
+</html>

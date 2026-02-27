@@ -1,0 +1,14 @@
+# Binaries
+/bot
+*.exe
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Environment
+.env
