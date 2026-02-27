@@ -48,6 +48,20 @@
   - Use `float64` for storage/display but `big.Int` for on-chain math
   - DB connection: `host=localhost port=5432 user=postgres password=aave123 dbname=liquidation_bot`
 
+## Week 2: Real-Time Monitoring
+
+### Step 6: WebSocket Block Subscription ✅
+### Step 7: Continuous Monitoring Loop ✅
+- Upgraded from one-shot scan to live monitoring service
+- WebSocket connection to Alchemy (`wss://`) receives new block headers in real-time
+- Every 12 seconds: check for new borrows + re-check all risky positions from DB
+- Refactored code into functions: `findBorrowers`, `getPosition`, `checkAndStore`, `recheckRisky`
+- Bot runs forever until stopped (Ctrl+C)
+- **Learned:**
+  - `SubscribeNewHead` gives real-time block notifications via WebSocket
+  - HTTP (`https://`) for reading data, WebSocket (`wss://`) for live subscriptions
+  - Go `select` + channels pattern for event-driven loop
+
 ---
 
 ## Business Knowledge Learned
